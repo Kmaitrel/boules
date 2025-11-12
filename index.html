@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Boules de Noël 3D – Démo</title>
+  <meta name="description" content="Trois boules de Noël 3D animées (WebGL/Three.js) : flottement, oscillation, parallax souris et illumination.">
+  <style>
+    :root{ --bg1:#0a0f1d; --bg2:#111a33; }
+    *{ box-sizing:border-box }
+    html,body{ height:100% }
+    body{
+      margin:0;
+      background:
+        radial-gradient(1200px 300px at 50% -100px, rgba(255,255,255,.06), transparent 60%),
+        linear-gradient(180deg, var(--bg1), var(--bg2));
+      color:#e8edff;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Arial, "Helvetica Neue";
+      overflow:hidden;
+    }
+    header{
+      position:fixed; left:12px; top:12px; z-index:10;
+      background:rgba(10,15,29,.6); backdrop-filter: blur(6px);
+      border:1px solid rgba(255,255,255,.12);
+      padding:10px 14px; border-radius:12px;
+      box-shadow: 0 6px 24px rgba(0,0,0,.35);
+      pointer-events:none;
+    }
+    header h1{margin:0; font-size:16px; letter-spacing:.2px}
+    header p{margin:.2rem 0 0; font-size:13px; opacity:.85}
+    .controls{
+      position:fixed; right:12px; bottom:12px; z-index:10;
+      display:flex; gap:8px; flex-wrap:wrap;
+      background:rgba(10,15,29,.6); backdrop-filter: blur(6px);
+      border:1px solid rgba(255,255,255,.12); padding:10px; border-radius:12px;
+      box-shadow: 0 6px 24px rgba(0,0,0,.35);
+    }
+    .btn{
+      border:1px solid #2a355a; background:#111729; color:#cfd8f5;
+      padding:.45rem .7rem; border-radius:9px; cursor:pointer; user-select:none;
+    }
+    .btn:active{transform:translateY(1px)}
+    .dot{width:20px; height:20px; border-radius:50%; border:2px solid rgba(255,255,255,.6); cursor:pointer}
+    .row{display:flex; gap:8px; align-items:center}
+    #app{position:fixed; inset:0}
+    .note{font-size:12px; opacity:.85}
+    @media (max-width:640px){ header{display:none} }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Boules de Noël 3D – Démo</h1>
+    <p>Déplacez la souris pour le parallax. Clic : allumer/éteindre la boule centrale.</p>
+  </header>
+  <div id="app" aria-label="Scène 3D des boules de Noël"></div>
+  <div class="controls" aria-label="Contrôles">
+    <div class="row">
+      <span class="note">Couleur boule centrale :</span>
+      <span class="dot" data-c="#e63535" style="background:#e63535" title="Rouge"></span>
+      <span class="dot" data-c="#e0b53a" style="background:#e0b53a" title="Or"></span>
+      <span class="dot" data-c="#19a254" style="background:#19a254" title="Vert"></span>
+      <span class="dot" data-c="#2a84d7" style="background:#2a84d7" title="Bleu"></span>
+    </div>
+    <button class="btn" id="toggleGlow">Activer l'illumination</button>
+    <button class="btn" id="resetCam">Réinitialiser la vue</button>
+  </div>
+
+  <!-- Three.js via CDN (modules) -->
+  <script type="module">
+    import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+
+    const container = document.getElementById('app');
+
+    // Renderer
+    const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(renderer.domElement);
+
+    // Scene & Camera
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 1, 6);
+    scene.add(camera);
+
+    // Lights
+    const amb = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(amb);
+    const dir = new THREE.DirectionalLight(0xffffff, 1.0);
+    dir.position.set(3, 5, 6);
+    scene.add(dir);
+
+    // Ground subtle
+    const groundGeo = new THREE.PlaneGeometry(20, 8);
+    const groundMat = new THREE.MeshStandardMaterial({ color:0x0c1020, metalness:0.6, roughness:0.9 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI/2;
+    ground.position.y = -1.8;
+    scene.add(ground);
+
+    // Ornament factory
+    function makeOrnament(colorHex){
+      const group = new THREE.Group();
+      // String
+      const stringGeo = new THREE.CylinderGeometry(0.02, 0.02, 1.4, 12);
+      const stringMat = new THREE.MeshStandardMaterial({ color:0xb9bdc7, metalness:0.2, roughness:0.5 });
+      const stringMesh = new THREE.Mesh(stringGeo, stringMat);
+      stringMesh.position.y = 1.2; group.add(stringMesh);
+      // Cap
+      const capGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.22, 24);
+      const capMat = new THREE.MeshStandardMaterial({ color:0xd9d9d9, metalness:0.85, roughness:0.3 });
+      const cap = new THREE.Mesh(capGeo, capMat); cap.position.y = 0.95; group.add(cap);
+      // Loop
+      const loopGeo = new THREE.TorusGeometry(0.16, 0.03, 12, 32);
+      const loopMat = new THREE.MeshStandardMaterial({ color:0xcfcfcf, metalness:0.9, roughness:0.2 });
+      const loop = new THREE.Mesh(loopGeo, loopMat); loop.position.y = 1.08; group.add(loop);
+      // Ball
+      const ballGeo = new THREE.SphereGeometry(0.9, 64, 64);
+      const ballMat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(colorHex), metalness:0.6, roughness:0.18,
+        clearcoat:1.0, clearcoatRoughness:0.1, sheen:0.3
+      });
+      const ball = new THREE.Mesh(ballGeo, ballMat); group.add(ball);
+      // Inner glow
+      const glow = new THREE.PointLight(0xfff2b5, 0, 2.6); glow.position.set(0, 0, 0); group.add(glow);
+      group.userData = { ball, glow, baseY: 0 };
+      return group;
+    }
+
+    const left  = makeOrnament('#e63535');
+    const mid   = makeOrnament('#e0b53a');
+    const right = makeOrnament('#19a254');
+    left.position.set(-2.2, 0.2, 0);
+    mid.position.set( 0.0, 0.0, 0);
+    right.position.set( 2.2, 0.1, 0);
+    scene.add(left, mid, right);
+
+    // Particles
+    const pGeo = new THREE.BufferGeometry();
+    const pCount = 280;
+    const positions = new Float32Array(pCount * 3);
+    for(let i=0;i<pCount;i++){
+      positions[i*3+0] = (Math.random()*2-1)*8;
+      positions[i*3+1] = Math.random()*4 - 0.5;
+      positions[i*3+2] = (Math.random()*2-1)*6 - 2;
+    }
+    pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const pMat = new THREE.PointsMaterial({ size:0.02, color:0xffffff, transparent:true, opacity:0.35 });
+    const stars = new THREE.Points(pGeo, pMat);
+    scene.add(stars);
+
+    // Parallax
+    const mouse = { x:0, y:0 };
+    function onMouse(e){
+      mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = (e.clientY / window.innerHeight) * 2 - 1;
+    }
+    window.addEventListener('mousemove', onMouse, { passive:true });
+
+    // Click: toggle glow
+    let glowOn = false;
+    function setGlow(on){
+      mid.userData.glow.intensity = on ? 1.6 : 0.0;
+      mid.userData.ball.material.emissive = new THREE.Color(on ? 0xffe9a6 : 0x000000);
+      mid.userData.ball.material.emissiveIntensity = on ? 0.35 : 0.0;
+      document.getElementById('toggleGlow').textContent = on ? "Désactiver l'illumination" : "Activer l'illumination";
+    }
+    container.addEventListener('click', ()=>{ glowOn = !glowOn; setGlow(glowOn); });
+
+    document.querySelectorAll('.dot').forEach(d=>{
+      d.addEventListener('click', ()=>{
+        const c = d.getAttribute('data-c');
+        mid.userData.ball.material.color = new THREE.Color(c);
+      });
+    });
+    document.getElementById('toggleGlow').addEventListener('click', ()=>{
+      glowOn = !glowOn; setGlow(glowOn); });
+    document.getElementById('resetCam').addEventListener('click', ()=>{
+      camera.position.set(0, 1, 6);
+      targetRotX = 0; targetRotY = 0;
+    });
+
+    // Animate
+    let t = 0, targetRotX = 0, targetRotY = 0, rotX = 0, rotY = 0;
+    function animate(){
+      t += 0.016;
+      [left, mid, right].forEach((g, i)=>{
+        g.position.y = g.userData.baseY + Math.sin(t * (0.8 + i*0.1) + i)*0.25;
+        g.rotation.z = Math.sin(t * (0.6 + i*0.05) + i)*0.12;
+        g.rotation.x = Math.cos(t * (0.5 + i*0.07) + i)*0.06;
+      });
+      targetRotY = mouse.x * 0.15;
+      targetRotX = mouse.y * 0.08;
+      rotY += (targetRotY - rotY) * 0.05;
+      rotX += (targetRotX - rotX) * 0.05;
+      scene.rotation.y = rotY;
+      scene.rotation.x = rotX;
+      stars.rotation.y += 0.0008;
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+    animate();
+
+    // Resize
+    window.addEventListener('resize', ()=>{
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    });
+
+    // Reduced motion
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if(reduce){ [left, mid, right].forEach(g=> g.userData.baseY = 0); }
+  </script>
+</body>
+</html>
